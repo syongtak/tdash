@@ -48,6 +48,12 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;verti
 th{color:var(--mute);font-weight:500;font-size:11.5px;letter-spacing:.3px;text-transform:uppercase}
 tr:hover td{background:rgba(255,255,255,.015)}
 .wrap{overflow-x:auto}
+.chan{display:inline-block;position:relative;width:70px;height:6px;border-radius:3px;background:linear-gradient(90deg,rgba(255,107,107,.35),var(--line) 30%,var(--line) 70%,rgba(63,208,127,.35));vertical-align:middle;margin-right:6px}
+.chan i{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--ink)}
+.chan i.pos{background:var(--pos)}.chan i.neg{background:var(--neg)}
+.ev{padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}.ev:last-child{border-bottom:0}
+.memo{white-space:pre-wrap;font-size:13.5px;padding:8px 0;color:var(--ink)}
+details summary{cursor:pointer;color:var(--mute);padding:6px 0}
 table.cmp td,table.cmp th{padding:6px 6px;font-size:12.5px}
 table.cmp td small{font-size:11px}
 .pos{color:var(--pos)}.neg{color:var(--neg)}.warn{color:var(--warn)}.mute{color:var(--mute)}
@@ -135,7 +141,7 @@ window.SNAP_MODE = true;
 </script>
 
 <script>
-const TABS=[['today','오늘'],['week','주간 기준선'],['sim','시뮬 A'],['bt','백테스트'],['log','실거래 기록'],['submit','주간 제출']].filter(t=>!(window.SNAP_MODE&&(t[0]==='log'||t[0]==='submit')));
+const TABS=[['today','오늘'],['week','주간 기준선'],['sim','시뮬 A'],['bt','백테스트'],['review','주간 리뷰'],['log','실거래 기록'],['submit','주간 제출']].filter(t=>!(window.SNAP_MODE&&(t[0]==='log'||t[0]==='submit')));
 let S=null, tab=(()=>{try{return localStorage.getItem('tab')||'today'}catch(e){return 'today'}})();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -196,6 +202,7 @@ function render(){
   if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+head()+today();
   if(tab==='week') m.innerHTML=errs()+week();
   if(tab==='sim') m.innerHTML=errs()+sim();
+  if(tab==='review') m.innerHTML=errs()+review();
   if(tab==='log') m.innerHTML=errs()+liveAlert()+logv();
   if(tab==='submit') m.innerHTML=errs()+submit();
   if(tab==='bt') btView();
@@ -237,6 +244,78 @@ function lineChart(c,label,daily){const W=1000,H=240,pad=34; if(c.length<2)retur
   const lv=[]; for(let v=Math.ceil(mn/stp)*stp; v<=mx; v+=stp) lv.push(+v.toFixed(6));
   const gl=lv.map(v=>`<line x1="${pad}" x2="${W-pad}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--line)"/><text x="${pad-4}" y="${sy(v)+4}" font-size="11" text-anchor="end" fill="var(--mute)">${v}R</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${gl}${ticks}<path d="${area}" fill="var(--neg)" opacity=".18"/><path d="${path}" fill="none" stroke="var(--acc)" stroke-width="1.8"/></svg><small>${label}</small>`}
+let rvW=null;
+const fmtP=(p,x)=>x==null?'':(+x).toFixed(p==='6E'||p==='6J'?5:p==='ZN'?4:2);
+const sgn=(x,d=1)=>`<span class="${x>0?'pos':x<0?'neg':''}">${x>0?'+':''}${x.toFixed(d)}</span>`;
+function chanBar(c,lo,hi){const w=hi-lo||1,x=Math.max(0,Math.min(1,(c-lo)/w)),out=c>hi?'pos':c<lo?'neg':'';
+  return `<span class="chan"><i style="left:${(x*100).toFixed(1)}%" class="${out}"></i></span>`}
+function review(){
+  const P=S.products.filter(p=>p.recent&&p.recent.length), all=[...new Set(P.flatMap(p=>p.recent.map(r=>monday(r[0]))))].sort();
+  if(!all.length)return '<div class="card">데이터 없음</div>';
+  const lastD=P.map(p=>p.recent[p.recent.length-1][0]).sort().pop();
+  if(!rvW||!all.includes(rvW))rvW=monday(lastD);
+  const end=addDays(rvW,6), nW=addDays(rvW,7), nEnd=addDays(rvW,13), inW=d=>d&&d>=rvW&&d<=end;
+  const wopt=all.slice().reverse().slice(0,10).map(w=>`<option value="${w}" ${w===rvW?'selected':''}>${w} 주</option>`).join('');
+  // 1) 상품별 주간 리뷰
+  const rows=P.map(p=>{const R=p.recent, wk=R.filter(r=>inW(r[0])); if(!wk.length)return `<tr><td><b>${esc(p.name)}</b> ${p.p}</td><td colspan=6 class="mute">이 주 데이터 없음</td></tr>`;
+    const i0=R.indexOf(wk[0]), prev=i0>0?R[i0-1][3]:wk[0][3], L=wk[wk.length-1], c=L[3], atr=L[4];
+    const chg=c-prev, hi=Math.max(...wk.map(r=>r[1])), lo=Math.min(...wk.map(r=>r[2]));
+    const ma=L[5]==null?'':`${c>L[5]?'위':'아래'} · ${L[9]>0?'상승':'하락'}${p.p==='GC'?(L[8]?' <span class="tag">숏 금지</span>':' <span class="tag">숏 허용</span>'):''}`;
+    const brk=c>L[6]?'<span class="pos">55일 신고가</span>':c<L[7]?'<span class="neg">55일 신저가</span>':`고점까지 ${((L[6]-c)/atr).toFixed(1)} · 저점까지 ${((c-L[7])/atr).toFixed(1)} ATR`;
+    return `<tr><td><b>${esc(p.name)}</b> ${p.p}</td><td>${fmtP(p.p,c)}</td><td>${sgn(chg/prev*100,2)}%</td><td>${sgn(chg/atr)} ATR</td><td>${((hi-lo)/atr).toFixed(1)} ATR</td>
+      <td>${chanBar(c,L[7],L[6])} <small>${brk}</small></td><td><small>${ma}</small></td></tr>`}).join('');
+  // 2) 이번 주 일어난 일
+  const ev=[];
+  S.sim_all.filter(t=>inW(t.d0)).forEach(t=>ev.push([t.d0,`시뮬 A 진입 · ${esc(t.name)} ${dirK(t.dir)} @${t.entry} <small>(${t.kind}, 1R ${t.R_price})</small>`]));
+  S.sim_all.filter(t=>!t.open&&inW(t.d1)).forEach(t=>ev.push([t.d1,`시뮬 A 청산 · ${esc(t.name)} ${dirK(t.dir)} @${t.exit} → ${fmtR(t.R)}${t.add_d?' <small>섀도 추가 '+fmtR(t.add_R)+'</small>':''}`]));
+  S.sim_all.filter(t=>t.add_d&&inW(t.add_d)).forEach(t=>ev.push([t.add_d,`시뮬 A 섀도 피라미딩 · ${esc(t.name)} @${t.add}`]));
+  S.journal.trades.filter(t=>inW(t.entry_date)).forEach(t=>ev.push([t.entry_date,`<b>실거래 진입</b> · ${t.product} ${dirK(t.dir)} ${esc(t.contracts)} @${esc(t.entry_price)} · 초기 스탑 ${esc(t.stop_init)}`]));
+  S.journal.trades.filter(t=>inW(t.exit_date)).forEach(t=>ev.push([t.exit_date,`<b>실거래 청산</b> · ${t.product} @${esc(t.exit_price)} · ${usd(t.pnl_usd)}${t.R_dollar&&t.pnl_usd?' ('+fmtR(+(t.pnl_usd/t.R_dollar).toFixed(2))+')':''}`]));
+  S.journal.trades.filter(t=>t.pyramid&&inW(t.pyramid.date)).forEach(t=>ev.push([t.pyramid.date,`피라미딩 판단 · ${t.product} ${esc(t.pyramid.decision)} <small>${esc(t.pyramid.memo)}</small>`]));
+  const evh=ev.sort((a,b)=>a[0].localeCompare(b[0])).map(e=>`<div class="ev"><span class="mute">${e[0].slice(5)}</span> ${e[1]}</div>`).join('')||'<span class="mute">진입·청산 없음</span>';
+  const wR=S.sim_all.filter(t=>!t.open&&inW(t.d1)).reduce((a,t)=>a+(t.R||0)+(t.add_R||0),0);
+  // 3) 차주 프리뷰
+  const pv=S.products.map(p=>{const L=(p.recent||[])[p.recent?.length-1]; if(!L)return null; const c=L[3], atr=L[4], o=p.open, items=[];let near=99;
+    if(o){const st=+o.stop, ds=Math.abs(c-st)/atr; near=ds;
+      items.push(`시뮬 A ${dirK(o.dir)} 보유 · 스탑 <b>${o.stop}</b> <small>(${ds.toFixed(1)} ATR 거리)</small>`);
+      if(!o.phase){const t2=+o.trail_start_close; items.push(`+2R 종가 ${o.trail_start_close} 까지 ${(Math.abs(t2-c)/atr).toFixed(1)} ATR → 도달 시 트레일 시작`)}
+      else items.push(`트레일 중 · 새 최고 종가 − 2R`);
+      if(o.add_tomorrow)items.push('<span class="warn">피라미딩 O/X 판단 대기</span>');}
+    else{const th=p.thresholds[0]; if(th){const dl=(th.hi-c)/atr; let t=`롱: 종가 > ${th.hi} <small>(${dl.toFixed(1)} ATR)</small>`; near=Math.max(0,dl);
+        if(!p.short_blocked){const ds=(c-th.lo)/atr; t+=` · 숏: 종가 < ${th.lo} <small>(${ds.toFixed(1)} ATR)</small>`; near=Math.min(near,Math.max(0,ds))}
+        else t+=` · <span class="mute">숏 없음${p.long_only?' (롱 온리)':' (MA200 상승)'}</span>`; items.push(t)}
+      if(p.reentry){items.push(`재진입: 종가가 ${p.reentry.level} ${p.reentry.dir==='long'?'위':'아래'}면 ${dirK(p.reentry.dir)}`)}
+      if(p.signal)items.push(`<span class="warn">신호 발생 (${p.signal.signal_day}) → 다음 거래일 진입</span>`);}
+    (p.live||[]).forEach(v=>items.push(`<b>실거래</b> 스탑 ${v.stop??'?'} · ${v.gain_R>0?'+':''}${v.gain_R}R`));
+    return {p,near,items,role:p.role}}).filter(Boolean).sort((a,b)=>a.near-b.near);
+  const pvh=pv.map(x=>`<tr><td><b>${esc(x.p.name)}</b> ${x.p.p}${x.role==='live'?'':' <span class="tag">시뮬 전용</span>'}${x.near<=1?' <span class="tag" style="color:var(--warn);border-color:rgba(240,180,76,.5)">근접</span>':''}</td><td style="white-space:normal;min-width:220px">${x.items.join('<br>')}</td></tr>`).join('');
+  const chk=[]; if(nW.slice(0,7)!==nEnd.slice(0,7)||nW.slice(8)==='01')chk.push(`월이 바뀝니다 (${nEnd.slice(0,7)}) → 월초 확정 잔고 입력, 새 1R 확인`);
+  else if(end.slice(0,7)!==nW.slice(0,7))chk.push(`새 달 시작 → 월초 확정 잔고 입력, 새 1R 확인`);
+  chk.push(`이번 달 1R ${usd(S.R_dollar)} · 월 손실 한도까지 ${usd(S.month_cap+Math.min(0,S.month_realized))} 남음`);
+  // 4) 메모
+  const rv=(S.journal.reviews||[]).find(r=>r.week===rvW)||{};
+  const ro=!!window.SNAP_MODE, ta=(id,v,ph)=>ro?`<div class="memo">${esc(v)||'<span class="mute">없음</span>'}</div>`:`<textarea id="${id}" rows="5" style="width:100%" placeholder="${ph}">${esc(v)}</textarea>`;
+  const past=(S.journal.reviews||[]).filter(r=>r.week!==rvW).sort((a,b)=>b.week.localeCompare(a.week)).map(r=>`<details><summary>${r.week} 주</summary><div class="memo"><b>매크로</b>\n${esc(r.macro)}\n\n<b>차주 일정</b>\n${esc(r.events)}\n\n<b>관찰 포인트</b>\n${esc(r.watch)}</div></details>`).join('');
+  return `<div class="card"><h3>주간 리뷰 <select onchange="rvW=this.value;render()">${wopt}</select> <small>${rvW} ~ ${end} · 시뮬 A 청산 ${fmtR(+wR.toFixed(2))}</small></h3></div>
+  <div class="card wrap"><h3>상품별 한 주</h3><table><tr><th>상품</th><th>종가</th><th>주간</th><th>ATR 환산</th><th>주간 범위</th><th>55일 채널 위치</th><th>MA200</th></tr>${rows}</table>
+   <p><small>ATR 환산 = 주간 변화 ÷ 20일 ATR. 채널 막대는 직전 55일 종가 고·저 사이 위치(오른쪽 끝 = 신고가). 연결선물 백어저스트 가격 기준.</small></p></div>
+  <div class="row" style="align-items:stretch"><div class="card" style="flex:1;min-width:min(380px,100%)"><h3>이번 주 일어난 일</h3>${evh}</div>
+   <div class="card" style="flex:1;min-width:min(380px,100%)"><h3>차주 체크</h3>${chk.map(x=>`<div class="ev">${x}</div>`).join('')}</div></div>
+  <div class="card wrap"><h3>차주 프리뷰 <small>${nW} ~ ${nEnd} · 신호까지 가까운 순</small></h3><table><tr><th>상품</th><th>다음 주에 볼 가격 (종가 기준, 1일차)</th></tr>${pvh}</table>
+   <p><small>거리는 현재 종가에서 ATR 배수. 1 ATR 이내면 '근접'. 날짜별 기준은 주간 기준선 탭.</small></p></div>
+  <div class="card"><h3>매크로 메모 <small>${rvW} 주 · 참고용 (스탑·사이징은 룰대로)</small></h3>
+   <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+   <label>이번 주 매크로 리뷰${ta('rvm',rv.macro,'금리·달러·유가·지수 흐름, 중앙은행 결정 등 사실 위주')}</label>
+   <label>차주 주요 일정${ta('rve',rv.events,'예: 12/3 수 ISM, 12/5 금 고용')}</label>
+   <label>관찰 포인트 (조건만, 가격 예측 X)${ta('rvw',rv.watch,'예: 엔 55일 고점 돌파 여부')}</label></div>
+   ${ro?'':`<p><button class="b p" onclick="saveReview()">저장</button> <small class="mute">${rv.updated?'마지막 저장 '+rv.updated:''}</small></p>`}
+   ${past?'<h3 style="margin-top:14px">지난 메모</h3>'+past:''}</div>`;
+}
+function saveReview(){
+  const J=S.journal; J.reviews=J.reviews||[]; const now=new Date(), stamp=iso(now)+' '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  const r={week:rvW,macro:val('rvm'),events:val('rve'),watch:val('rvw'),updated:stamp};
+  J.reviews=J.reviews.filter(x=>x.week!==rvW); if(r.macro||r.events||r.watch)J.reviews.push(r); saveJ();
+}
 let simY='ALL', simLogY=null, simLogP='ALL';
 function simStats(T){
   const c=T.filter(t=>!t.open).sort((a,b)=>a.d1<b.d1?-1:1), R=c.map(t=>t.R), n=R.length, tot=R.reduce((a,b)=>a+b,0);
@@ -334,14 +413,27 @@ function val(id){return document.getElementById(id).value.trim()}
 function addBalance(){S.journal.balances=S.journal.balances.filter(b=>b.month!==val('bm'));S.journal.balances.push({month:val('bm'),usd:val('bu')});saveJ()}
 function addCash(){S.journal.cashflows.push({id:uid(),date:val('cd'),kind:val('ck'),usd:val('cu'),memo:val('cm')});saveJ()}
 function addNote(){S.journal.notes.push({id:uid(),date:val('nd'),tag:val('nt'),text:val('nx')});saveJ()}
+const SYMS=[['M6E','6E','마이크로 유로'],['6E','6E','유로'],['MNQ','NQ','마이크로 나스닥'],['NNQ','NQ','나노 나스닥'],['MGC','GC','마이크로 금'],['1OZ','GC','1온스 금'],['MCL','CL','마이크로 원유'],['ZN','ZN','미국 10년물'],['6J','6J','엔']];
+const symProd=sym=>(SYMS.find(x=>x[0]===sym)||[])[1];
 function prefill(){
-  const p=S.products.find(x=>x.p===val('tp')); if(!p)return;
-  const s=p.signal||{}; if(p.open){document.getElementById('tr').value=p.open.R_price;document.getElementById('td').value=p.open.dir;}
-  else if(s.R_price){document.getElementById('tr').value=s.R_price;document.getElementById('td').value=s.dir;}
+  const sym=val('tsym'), p=S.products.find(x=>x.p===symProd(sym)); if(!p)return;
+  const el=id=>document.getElementById(id), s=p.signal;
+  let R=p.R_price, dir=p.long_only?'long':el('td').value, cts=p.contracts, src='현재 1.5ATR';
+  if(p.open){R=p.open.R_price;dir=p.open.dir;cts=null;src='시뮬 A 보유 포지션'}
+  else if(s&&s.R_price){R=s.R_price;dir=s.dir;cts=s.contracts;src='오늘 신호 ('+s.signal_day+')'}
+  el('tr').value=R; el('td').value=dir;
+  const c=(cts||[]).find(x=>x.split(' ')[0]===sym); if(c)el('tq').value=c.split(' ')[1];
+  el('tsrc').textContent='1R 출처: '+src; autoStop();
+}
+function autoStop(){
+  const el=id=>document.getElementById(id), e=parseFloat(el('tep').value), R=parseFloat(el('tr').value);
+  if(!(e>0&&R>0))return; const dec=Math.max((el('tep').value.split('.')[1]||'').length,(el('tr').value.split('.')[1]||'').length);
+  el('ts').value=(el('td').value==='long'?e-R:e+R).toFixed(dec);
 }
 function addTrade(){
-  const t={id:uid(),product:val('tp'),dir:val('td'),signal_date:val('tsd'),entry_date:val('ted'),entry_price:val('tep'),contracts:val('tc'),R_price:val('tr'),stop_init:val('ts'),R_dollar:val('trd'),memo:val('tm')};
-  if(!t.product||!t.entry_date){alert('상품과 진입일은 필수');return}
+  const sym=val('tsym'),q=val('tq');
+  const t={id:uid(),product:symProd(sym),symbol:sym,qty:q,dir:val('td'),signal_date:val('tsd'),entry_date:val('ted'),entry_price:val('tep'),contracts:sym+' '+q,R_price:val('tr'),stop_init:val('ts'),R_dollar:val('trd'),memo:val('tm')};
+  if(!t.product||!t.entry_date||!(+q>0)){alert('심볼, 계약 수, 진입일은 필수');return}
   S.journal.trades.push(t);saveJ()
 }
 function editTrade(id,field){
@@ -361,20 +453,20 @@ function closeTrade(id){
 }
 function del(kind,id){ if(!confirm('삭제할까요?'))return; S.journal[kind]=S.journal[kind].filter(x=>(x.id||x.month)!==id); saveJ(); }
 function logv(){
-  const J=S.journal, opts=S.products.map(p=>`<option value="${p.p}">${esc(p.name)} ${p.p}</option>`).join('');
+  const J=S.journal, opts='<option value="">선택</option>'+SYMS.map(x=>`<option value="${x[0]}">${x[0]} · ${x[2]}</option>`).join('');
   const tr=J.trades.slice().reverse().map(t=>{const R=(t.pnl_usd&&t.R_dollar)?(t.pnl_usd/t.R_dollar).toFixed(2):'';return `<tr><td>${t.product}</td><td>${dirK(t.dir)}</td><td>${t.entry_date}</td><td>${esc(t.entry_price)}</td><td>${esc(t.contracts)}</td><td>${esc(t.stop_init)} <a href="#" onclick="editTrade('${t.id}','stop_init');return false">수정</a></td>
    <td>${t.pyramid?esc(t.pyramid.decision)+' <small>'+esc(t.pyramid.memo)+'</small>':''} <a href="#" onclick="pyr('${t.id}');return false">판단</a></td>
    <td>${t.exit_date?t.exit_date+' @'+esc(t.exit_price):'<a href="#" onclick="closeTrade(\''+t.id+'\');return false">청산 입력</a>'}</td><td>${t.pnl_usd?usd(t.pnl_usd):''}${R?' ('+fmtR(+R)+')':''}</td><td><small>${esc(t.memo)}</small></td><td><a href="#" onclick="del('trades','${t.id}');return false">삭제</a></td></tr>`}).join('');
   const miss=S.missing.map(x=>`<li>${x.p} ${dirK(x.dir)} ${x.d0} — ${x.reason}</li>`).join('');
   return `<div class="card"><h3>거래 입력</h3><div class="form">
-   <label>상품<select id="tp" onchange="prefill()">${opts}</select></label>
-   <label>방향<select id="td"><option value="long">롱</option><option value="short">숏</option></select></label>
+   <label>심볼<select id="tsym" onchange="prefill()">${opts}</select></label>
+   <label>방향<select id="td" onchange="autoStop()"><option value="long">롱</option><option value="short">숏</option></select></label>
    <label>신호일<input id="tsd" type="date"></label><label>진입일<input id="ted" type="date"></label>
-   <label>진입 체결가<input id="tep"></label><label>계약 (예: M6E 1)<input id="tc"></label>
-   <label>1R (가격, 1.5ATR)<input id="tr"></label><label>초기 스탑 가격<input id="ts"></label>
+   <label>진입 체결가<input id="tep" oninput="autoStop()"></label><label>계약 수<input id="tq" type="number" min="1" step="1" value="1"></label>
+   <label>1R (가격, 1.5ATR) <span id="tsrc" class="mute"></span><input id="tr" oninput="autoStop()"></label><label>초기 스탑 가격<input id="ts"></label>
    <label>R 금액 USD<input id="trd" value="${S.R_dollar}"></label><label>메모<input id="tm"></label>
    <button class="b p" onclick="addTrade()">추가</button></div>
-   <p><small>상품을 고르면 오늘 신호(또는 시뮬 포지션)의 1R과 방향을 채웁니다. 롤오버는 같은 거래로 두고 초기 스탑만 새 월물 가격으로 수정하세요.</small></p></div>
+   <p><small>심볼을 고르면 1R·방향·권장 계약 수를 채웁니다 (우선순위: 시뮬 A 보유 포지션 → 오늘 신호 → 현재 1.5ATR). 진입 체결가를 넣으면 초기 스탑 = 체결가 ∓ 1R이 자동 계산됩니다(수정 가능). 롤오버는 같은 거래로 두고 초기 스탑만 새 월물 가격으로 수정하세요.</small></p></div>
   <div class="card wrap"><h3>거래 기록</h3><table><tr><th>상품</th><th>방향</th><th>진입일</th><th>진입가</th><th>계약</th><th>초기 스탑</th><th>피라미딩</th><th>청산</th><th>손익</th><th>메모</th><th></th></tr>${tr||'<tr><td colspan=11 class="mute">없음</td></tr>'}</table></div>
   <div class="card"><h3>시뮬 A와 대조 (${S.live_start} 이후 실거래 상품)</h3>${miss?'<ul>'+miss+'</ul>':'<span class="mute">어긋난 신호 없음</span>'}</div>
   <div class="card"><h3>월초 확정 잔고 (R 기준)</h3><div class="form"><label>월<input id="bm" value="${S.month}"></label><label>잔고 USD (평가손익 제외)<input id="bu"></label><button class="b p" onclick="addBalance()">저장</button></div>

@@ -141,7 +141,7 @@ window.SNAP_MODE = true;
 </script>
 
 <script>
-const TABS=[['today','오늘'],['week','주간 기준선'],['sim','시뮬 A'],['bt','백테스트'],['review','주간 리뷰'],['log','실거래 기록'],['submit','주간 제출']].filter(t=>!(window.SNAP_MODE&&(t[0]==='log'||t[0]==='submit')));
+const TABS=[['today','오늘'],['week','주간 기준선'],['sim','시뮬 A'],['bt','백테스트'],['review','주간 리뷰'],['log','실거래 기록'],['paper','재량 페이퍼'],['submit','주간 제출']].filter(t=>!(window.SNAP_MODE&&(t[0]==='log'||t[0]==='submit')));
 let S=null, tab=(()=>{try{return localStorage.getItem('tab')||'today'}catch(e){return 'today'}})();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -193,10 +193,123 @@ function todo(){
   live.forEach(p=>(p.live||[]).forEach(v=>{ if(v.warn){add('!','al',`${esc(p.name)} 실거래 기록 확인`,esc(v.warn));return}
     if(v.stopped_in_data) add('!','al',`${esc(p.name)} 스탑 도달 — 청산 기록 입력`,`데이터상 ${v.stopped_day}에 스탑에 닿았습니다.`);
     else add('◆','st',`${esc(p.name)} 스탑 주문 확인 · ${v.stop??'?'}`,`${v.phase?'트레일 중 (최고 종가 '+v.best_close+')':'+2R 종가 '+v.trail_start_close+' 전까지 초기 스탑'} · 현재 ${v.gain_R>0?'+':''}${v.gain_R}R`); }));
+  S.products.forEach(p=>(p.paper||[]).forEach(v=>{ if(v.target_hit) add('○','mu',`${esc(p.name)} 재량 페이퍼 익절가 도달 추정`,`${v.stopped_day} · 재량 페이퍼 탭에서 청산 기록`); else if(v.stopped_in_data&&!(S.journal.paper||[]).find(t=>t.id===v.id&&t.exit_date)) add('○','mu',`${esc(p.name)} 재량 페이퍼 스탑 도달 추정`,`${v.stopped_day} · 재량 페이퍼 탭에서 청산 기록`); }));
   S.products.forEach(p=>{ const o=p.open; if(o&&o.add_tomorrow&&p.role==='live') add('?','st',`${esc(p.name)} 피라미딩 O/X 판단`,'첫 +2R 종가 도달. 판단과 이유를 결과 전에 메모로 남기세요.'); });
   const body=it.length?it.join(''):`<div class="calm"><div class="big">오늘 할 일 없음</div><div class="d">신호도, 옮길 스탑도 없습니다. 화면을 닫으셔도 됩니다.</div></div>`;
   return `<div class="card todo"><h2>오늘 할 일</h2><div class="sub">${S.last_data||''} 종가 기준 · 판정은 삼성 HTS 일봉</div>${body}</div>`;
 }
+const RAND_BASE=0.11;
+const PRINC=['1R = 월초 확정 잔고의 2.5%, 한 달 고정. 계약 수 = 1R ÷ 스탑 거리 (1R 자체는 키우지 않음)','맞았다고 사이즈를 키우지 않고, 손실 뒤 만회하려고 키우지도 않음','피라미딩은 +2R에서 한 번만, 기본값 X',
+ '진입 전에 근거·초기 스탑·청산 방식(2R 트레일 / 익절 지정가)을 적는다. 적지 않았으면 2R 트레일','사건 조건은 진입 전에: 공식 발표 같은 사건 + 스탑을 당길 가격 기준. 판정은 가격이 한다',
+ '청산은 걸어 둔 주문에 가격이 닿을 때만. 뉴스·분위기·차트 모양은 청산 이유가 아님','진입 후 청산 방식·목표가를 바꾸지 않음. 스탑은 당기기만','예정 이벤트 앞에서 스탑을 넓히거나 미리 빠지지 않음. 갭 체결은 비용',
+ '분위기 파악은 주말에, 평일에는 계획된 행동만. 충동은 메모로 돌려 주말에','월 손실 한도 12.5%는 재량에도 적용','같은 방향 베팅도 디나이 없음 (동시 스탑 가능성은 인지)',
+ '룰 밖 청산을 한 주는 다음 주 재량 신규 진입 없음','매크로 뷰는 무엇을 거래할지 고르는 데만. 스탑·사이즈는 룰대로'];
+const EXK={rule:'룰대로',target:'익절 도달',event:'룰대로 (사건 조건)',off:'룰 밖'};
+function paperR(t){const e=parseFloat(t.entry_price),x=parseFloat(t.exit_price),r=parseFloat(t.R_price);if(!(e&&x&&r))return null;return +(((x-e)*(t.dir==='long'?1:-1)/r).toFixed(2))}
+function pView(t){const p=S.products.find(x=>x.p===t.product);return ((p&&p.paper)||[]).find(v=>v.id===t.id)||{}}
+function holdDays(a,b){return Math.round((new Date(b)-new Date(a))/864e5)}
+const sumR=a=>+a.reduce((s,x)=>s+x,0).toFixed(2), avgR=a=>a.length?+(a.reduce((s,x)=>s+x,0)/a.length).toFixed(2):0;
+function paperStats(T){const c=T.filter(t=>t.exit_date&&paperR(t)!=null),R=c.map(paperR),w=R.filter(r=>r>0);
+  let eq=0,pk=0,dd=0,s=0,ms=0; c.slice().sort((a,b)=>a.exit_date.localeCompare(b.exit_date)).forEach(t=>{const r=paperR(t);eq+=r;pk=Math.max(pk,eq);dd=Math.max(dd,pk-eq);s=r<0?s+1:0;ms=Math.max(ms,s)});
+  return {c,n:c.length,open:T.filter(t=>!t.exit_date).length,tot:sumR(R),per:avgR(R),wr:c.length?Math.round(100*w.length/c.length):0,dd:+dd.toFixed(2),ms,
+    rule:c.length?Math.round(100*c.filter(t=>t.exit_kind!=='off').length/c.length):100,big:R.filter(r=>r>=5).length}}
+function cfCell(t){const v=pView(t),c=v.cf_trail; if(!c)return ''; return c.open?`<small class="mute">트레일이면 보유 중 ${fmtR(c.R)}</small>`:`<small class="mute">트레일이면 ${fmtR(c.R)}</small>`}
+function tagCell(t){const g=pView(t).tag; if(!g)return ''; return g.agree?'<span class="tag" style="color:var(--pos)">가격 일치</span>':g.against?'<span class="tag" style="color:var(--warn)">가격 역행</span>':'<span class="tag">가격 중립</span>'}
+function paperv(){
+  const J=S.journal, P=(J.paper||[]), ro=!!window.SNAP_MODE, st=paperStats(P);
+  const first=P.map(t=>t.entry_date).filter(Boolean).sort()[0];
+  const sysT=first?S.sim_all.filter(t=>!t.open&&t.d0>=first):[]; const sysPer=avgR(sysT.map(t=>t.R||0));
+  const C=st.c, tr=C.filter(t=>t.exit_method!=='target'&&(t.exit_kind||'rule')==='rule'), tg=C.filter(t=>t.exit_method==='target');
+  const tgR=tg.map(paperR), tgBE=tg.length?Math.round(100*avgR(tg.map(t=>1/(1+(parseFloat(t.target_R)||2))))):0;
+  const cfOf=arr=>arr.map(t=>(pView(t).cf_trail||{}).R).filter(x=>x!=null);
+  const ev=C.filter(t=>t.exit_kind==='event'), off=C.filter(t=>t.exit_kind==='off');
+  const ag=C.filter(t=>(pView(t).tag||{}).agree), ns=C.filter(t=>!(pView(t).tag||{}).agree);
+  const tiles=`<div class="tiles">
+   <div class="tile"><div class="l">재량 페이퍼 누적</div><div class="v ${st.tot>0?'pos':st.tot<0?'neg':''}">${st.tot>0?'+':''}${st.tot}R</div><div class="s">종료 ${st.n}건 · 보유 ${st.open}건 · 승률 ${st.wr}%</div></div>
+   <div class="tile"><div class="l">거래당 · 비교 기준</div><div class="v">${st.per>0?'+':''}${st.per}R</div><div class="s">동전 던지기 +${RAND_BASE}R · 같은 기간 시뮬 A ${sysT.length}건 ${sysPer>0?'+':''}${sysPer}R</div></div>
+   <div class="tile"><div class="l">낙폭 · 최장 연패</div><div class="v">${st.dd}R</div><div class="s">최장 연패 ${st.ms} · 5R+ ${st.big}건</div></div>
+   <div class="tile"><div class="l">룰대로 청산 비율</div><div class="v ${st.rule<100?'warn':'pos'}">${st.rule}%</div><div class="s">룰 밖 ${off.length}건${off.length?' · 그대로 뒀다면 '+sumR(cfOf(off))+'R (실제 '+sumR(off.map(paperR))+'R)':''}</div></div></div>`;
+  const seg=(lab,arr,extra,nocf)=>`<tr><td>${lab}</td><td>${arr.length}</td><td>${arr.length?Math.round(100*arr.filter(t=>paperR(t)>0).length/arr.length)+'%':''}</td><td>${arr.length?fmtR(avgR(arr.map(paperR))):''}</td><td>${arr.length?fmtR(sumR(arr.map(paperR))):''}</td><td>${nocf?'<span class="mute">—</span>':arr.length&&cfOf(arr).length?fmtR(sumR(cfOf(arr))):''}</td><td><small>${extra||''}</small></td></tr>`;
+  const segs=`<div class="card wrap"><h3>나눠 보기 <small>"트레일이면" = 같은 진입에 기본 청산(2R 트레일)을 썼을 때의 가상 합계</small></h3>
+   <table><tr><th>구분</th><th>건수</th><th>승률</th><th>거래당</th><th>합계</th><th>트레일이면</th><th>판정 기준</th></tr>
+   ${seg('2R 트레일 청산 (룰대로)',tr,'동전 던지기 +0.11R, 시스템 +0.4R 안팎을 넘는지',true)}
+   ${seg('익절 지정 청산',tg,tg.length?'손익분기 승률 약 '+tgBE+'% · 기준선 0R':'기준선 0R (무작위면 수수료만큼 마이너스)')}
+   ${seg('사건 조건 발동',ev,'트레일이면보다 나았나 (손실을 줄였나, 승자를 잘랐나)')}
+   ${seg('룰 밖 청산',off,'목표 0건')}
+   ${seg('진입 때 가격도 같은 방향',ag,'분위기와 가격이 일치')}
+   ${seg('가격 중립·역행',ns,'분위기가 가격에 없는 정보를 더하는지')}</table>
+   <p><small>건수가 적을 때의 평균은 운에 크게 흔들립니다. 트레일 청산은 100건 이상, 익절 지정은 50건 이상 쌓여야 의미 있게 비교할 수 있습니다.</small></p></div>`;
+  const opts=S.products.map(p=>`<option value="${p.p}">${esc(p.name)} ${p.p}</option>`).join('');
+  const form=ro?'':`<div class="card"><h3>재량 진입 기록 <small>(실제 주문 없음 · R 단위로만 집계)</small></h3><div class="form">
+   <label>상품<select id="pp_p" onchange="pPrefill()"><option value="">선택</option>${opts}</select></label>
+   <label>방향<select id="pp_d" onchange="pStop()"><option value="long">롱</option><option value="short">숏</option></select></label>
+   <label>진입일<input id="pp_ed" type="date" value="${S.today}"></label>
+   <label>진입가 (HTS 기준)<input id="pp_ep" oninput="pStop()"></label>
+   <label>1R (가격) <span id="pp_src" class="mute"></span><input id="pp_r" oninput="pStop()"></label>
+   <label>초기 스탑<input id="pp_s"></label>
+   <label>시스템 신호와의 관계<select id="pp_k"><option value="solo">시스템 신호 없음 (재량 단독)</option><option value="same">시스템 신호와 같은 진입</option><option value="early">시스템보다 먼저 진입</option></select></label>
+   <label>청산 방식<select id="pp_m" onchange="pMethod()"><option value="trail">2R 트레일 (기본, 시스템과 동일)</option><option value="target">익절 지정가</option></select></label>
+   <label id="pp_tw" style="display:none">익절가 <span id="pp_tr" class="mute"></span><input id="pp_t" oninput="pMethod()"></label>
+   <label style="grid-column:1/-1">진입 근거 (필수 · 결과를 알기 전에)<textarea id="pp_why" rows="3" style="width:100%" placeholder="왜 지금, 왜 이 방향인가. 무엇이 틀리면 나오는가"></textarea></label>
+   <label style="grid-column:span 2">사건 조건 (선택) · 사건<input id="pp_ev" placeholder="예: ECB 0.5%p 이상 인상 / 2주 안에 개입 없음"></label>
+   <label>사건 발생 시 스탑을 당길 기준<select id="pp_evr"><option value="">없음</option><option value="be">본전 (진입가)</option><option value="hl20">최근 20일 고점/저점</option><option value="wk">지난주 고점/저점</option><option value="atr1">당시 종가 ∓ 1 ATR</option></select></label>
+   <button class="b p" onclick="addPaper()">기록</button></div>
+   <p><small>사건 조건은 진입 전에만 적을 수 있고, 나중에 바꿀 수 없습니다. 사건이 나면 '사건 발동'을 눌러 스탑을 미리 정한 기준으로 당기고, 청산은 가격이 그 스탑에 닿을 때만 합니다.</small></p></div>`;
+  const open=P.filter(t=>!t.exit_date).map(t=>{const v=pView(t),p=S.products.find(x=>x.p===t.product)||{};
+    let stop=v.warn?`<span class="${/아직/.test(v.warn)?'mute':'neg'}">${esc(v.warn)}</span>`
+      :v.target_hit?`<span class="pos">${v.stopped_day} 익절가 도달 추정 → 청산 기록</span>`
+      :v.stopped_in_data?`<span class="neg">${v.stopped_day} 스탑 도달 추정 → 청산 기록</span>`
+      :`<b>${v.stop??t.stop_init}</b> <small>${v.method==='target'?'익절 '+esc(t.target):v.phase?'트레일 중':'+2R 종가 '+(v.trail_start_close??'')}</small>`;
+    const evs=t.ev?`<br><small>사건: ${esc(t.ev)} → ${({be:'본전',hl20:'20일 고/저',wk:'지난주 고/저',atr1:'종가∓1ATR'})[t.ev_rule]||''}${t.ev_date?' <span class="warn">발동 '+t.ev_date+' · 스탑 '+esc(t.stop_override)+'</span>':''}</small>`:'';
+    return `<tr><td><b>${esc(p.name||t.product)}</b> ${dirK(t.dir)} ${tagCell(t)}<br><small class="mute">${t.entry_date} @${esc(t.entry_price)} · 1R ${esc(t.R_price)}${t.exit_method==='target'?' · 목표 +'+esc(t.target_R)+'R':''}</small></td><td>${v.gain_R!=null?fmtR(v.gain_R):''}</td><td>${stop}${evs}</td>
+    <td style="white-space:normal;min-width:220px"><small><span class="tag">${({solo:'재량 단독',same:'시스템과 같음',early:'시스템보다 먼저'})[t.kind]||''}</span> ${esc(t.why)}</small></td>
+    <td>${ro?'':`<a href="#" onclick="closePaper('${t.id}');return false">청산</a>${t.ev&&!t.ev_date?` · <a href="#" onclick="fireEvent('${t.id}');return false">사건 발동</a>`:''} · <a href="#" onclick="delPaper('${t.id}');return false">삭제</a>`}</td></tr>`}).join('');
+  const closed=P.filter(t=>t.exit_date).sort((a,b)=>b.exit_date.localeCompare(a.exit_date)).map(t=>{const p=S.products.find(x=>x.p===t.product)||{},r=paperR(t);
+    return `<tr><td><b>${esc(p.name||t.product)}</b> ${dirK(t.dir)} ${tagCell(t)}</td><td>${t.entry_date}<br><small class="mute">@${esc(t.entry_price)}</small></td><td>${t.exit_date}<br><small class="mute">@${esc(t.exit_price)} · ${holdDays(t.entry_date,t.exit_date)}일</small></td>
+    <td>${fmtR(r)}<br>${t.exit_kind!=='rule'||t.exit_method==='target'?cfCell(t):''}</td><td>${t.exit_kind==='off'?'<span class="warn">룰 밖</span>':EXK[t.exit_kind]||'룰대로'}</td>
+    <td style="white-space:normal;min-width:240px"><small><span class="tag">${({solo:'재량 단독',same:'시스템과 같음',early:'시스템보다 먼저'})[t.kind]||''}</span> ${esc(t.why)}${t.review?'<br><b>복기</b> '+esc(t.review):''}</small></td>
+    <td>${ro?'':`<a href="#" onclick="reviewPaper('${t.id}');return false">복기</a> · <a href="#" onclick="delPaper('${t.id}');return false">삭제</a>`}</td></tr>`}).join('');
+  const yr={}; C.forEach(t=>{const y=t.exit_date.slice(0,4);(yr[y]=yr[y]||[]).push(paperR(t))});
+  const yrs=Object.keys(yr).sort().map(y=>`${y}: ${yr[y].length}건 ${fmtR(sumR(yr[y]))}`).join(' · ');
+  const princ=`<details class="card"><summary><b>재량으로 할 때도 지킬 것</b> <small class="mute">(${PRINC.length}가지 · 기록 전에 한 번)</small></summary><ol style="margin:10px 0 0 18px;line-height:1.7">${PRINC.map(x=>`<li>${x}</li>`).join('')}</ol></details>`;
+  return princ+tiles+form+`<div class="card wrap"><h3>보유 중 <small>${st.open}건</small></h3><table><tr><th>상품·진입</th><th>평가</th><th>현재 스탑 (참고)</th><th>근거</th><th></th></tr>${open||'<tr><td colspan=5 class="mute">없음</td></tr>'}</table>
+   <p><small>평가와 스탑은 연결선물 가격으로 계산한 참고값입니다. 가격 일치 = 진입 직전 종가가 55일 채널에서 진입 방향 쪽 절반에 있고 MA200 기준으로도 같은 방향.</small></p></div>
+  <div class="card wrap"><h3>종료된 거래 <small>${yrs}</small></h3><table><tr><th>상품</th><th>진입</th><th>청산</th><th>R</th><th>청산</th><th>근거 · 복기</th><th></th></tr>${closed||'<tr><td colspan=7 class="mute">없음</td></tr>'}</table></div>
+  ${segs}
+  <div class="card"><h3>졸업 기준 <small>(결과를 보기 전에 정해 둔 것)</small></h3><p><small>최소 1~2년 · 같은 기간 시스템 대비 거래당 R이 같거나 높을 것 (트레일 청산은 동전 던지기 +0.11R을 확실히 넘을 것, 익절 지정은 0R을 넘을 것) · 룰대로 청산 비율 100%. 30건은 절차 점검용이고, 실력 판단은 100건 이상부터. 자제력·인내력은 실거래 시스템을 룰대로 지킨 기록으로 증명합니다.</small></p></div>`;
+}
+function pPrefill(){const p=S.products.find(x=>x.p===val('pp_p')); if(!p)return; const el=id=>document.getElementById(id);
+  el('pp_r').value=p.R_price; if(p.long_only)el('pp_d').value='long'; el('pp_src').textContent='현재 1.5ATR'; if(!el('pp_ep').value)el('pp_ep').value=p.close; pStop()}
+function pStop(){const el=id=>document.getElementById(id),e=parseFloat(el('pp_ep').value),R=parseFloat(el('pp_r').value); if(!(e>0&&R>0))return;
+  const dec=Math.max((el('pp_ep').value.split('.')[1]||'').length,(el('pp_r').value.split('.')[1]||'').length); el('pp_s').value=(el('pp_d').value==='long'?e-R:e+R).toFixed(dec); pMethod()}
+function pMethod(){const el=id=>document.getElementById(id); const on=el('pp_m').value==='target'; el('pp_tw').style.display=on?'':'none'; if(!on)return;
+  const e=parseFloat(el('pp_ep').value),R=parseFloat(el('pp_r').value),t=parseFloat(el('pp_t').value); el('pp_tr').textContent=(e&&R&&t)?'= '+((t-e)*(el('pp_d').value==='long'?1:-1)/R).toFixed(2)+'R':''}
+function addPaper(){const el=id=>document.getElementById(id); const m=val('pp_m');
+  const t={id:uid(),product:val('pp_p'),dir:val('pp_d'),entry_date:val('pp_ed'),entry_price:val('pp_ep'),R_price:val('pp_r'),stop_init:val('pp_s'),kind:val('pp_k'),why:val('pp_why'),exit_method:m,ev:val('pp_ev'),ev_rule:val('pp_evr'),created:S.today};
+  if(!t.product||!t.entry_date||!(+t.entry_price>0)||!(+t.R_price>0)){alert('상품, 진입일, 진입가, 1R은 필수');return}
+  if(t.why.length<5){alert('진입 근거를 먼저 적어 주세요 (결과를 알기 전에)');return}
+  if(m==='target'){const tg=parseFloat(val('pp_t')),tr=(tg-(+t.entry_price))*(t.dir==='long'?1:-1)/(+t.R_price); if(!(tr>0)){alert('익절가가 진입 방향과 맞지 않습니다');return} t.target=val('pp_t'); t.target_R=tr.toFixed(2)}
+  if(t.ev&&!t.ev_rule){alert('사건 조건에는 스탑을 당길 기준도 정해 주세요');return}
+  if(!t.ev)t.ev_rule='';
+  S.journal.paper=S.journal.paper||[]; S.journal.paper.push(t); saveJ()}
+function evLevel(t,d){const p=S.products.find(x=>x.p===t.product); const R0=(p&&p.recent)||[], bs=pView(t).basis||0; const R=R0.map(r=>[r[0],r[1]+bs,r[2]+bs,r[3]+bs,r[4]]); const upto=R.filter(r=>r[0]<=d); if(!upto.length)return '';
+  const dr=t.dir==='long'?1:-1, last=upto[upto.length-1], dec=(String(t.entry_price).split('.')[1]||'').length||4;
+  if(t.ev_rule==='be')return t.entry_price;
+  if(t.ev_rule==='hl20'){const w=upto.slice(-20);return (dr>0?Math.min(...w.map(r=>r[2])):Math.max(...w.map(r=>r[1]))).toFixed(dec)}
+  if(t.ev_rule==='wk'){const m=monday(d),pm=addDays(m,-7),w=upto.filter(r=>r[0]>=pm&&r[0]<m); if(!w.length)return '';return (dr>0?Math.min(...w.map(r=>r[2])):Math.max(...w.map(r=>r[1]))).toFixed(dec)}
+  if(t.ev_rule==='atr1')return (last[3]-dr*last[4]).toFixed(dec); return ''}
+function fireEvent(id){const t=S.journal.paper.find(x=>x.id===id); const d=prompt(`사건 발생일 (YYYY-MM-DD)\n사건: ${t.ev}`,S.today); if(d===null)return;
+  const lv=evLevel(t,d.trim()); const px=prompt(`정해 둔 기준으로 계산한 새 스탑${lv?'':' (데이터 없음 — 직접 입력)'}\n진입가 기준으로 환산한 값입니다. 롤오버가 있었다면 HTS 차트로 한 번 확인하세요.`,lv); if(px===null)return;
+  const dr=t.dir==='long'?1:-1, cur=parseFloat(pView(t).stop??t.stop_init); if((parseFloat(px)-cur)*dr<0) alert('새 기준('+px+')이 현재 스탑('+cur+')보다 느슨합니다. 스탑은 당기기만 하므로 현재 스탑이 그대로 유지되고, 사건 발동만 기록됩니다.');
+  Object.assign(t,{ev_date:d.trim(),stop_override:px.trim()}); saveJ()}
+function closePaper(id){const t=S.journal.paper.find(x=>x.id===id),v=pView(t);
+  const d=prompt('청산일 (YYYY-MM-DD)',v.stopped_day||S.today); if(d===null)return;
+  const px=prompt('청산가 (HTS 기준)',v.target_hit?(t.target||''):v.stopped_in_data?(v.stop||''):''); if(px===null)return;
+  const def=v.target_hit?'2':(t.ev_date&&v.stopped_in_data?'3':'1');
+  const k=prompt('청산 사유\n1 = 룰대로 (초기 스탑·트레일)\n2 = 익절가 도달\n3 = 사건 조건으로 당긴 스탑\n4 = 룰 밖 청산',def); if(k===null)return;
+  Object.assign(t,{exit_date:d.trim(),exit_price:px.trim(),exit_kind:({'1':'rule','2':'target','3':'event','4':'off'})[k.trim()]||'rule'}); saveJ()}
+function reviewPaper(id){const t=S.journal.paper.find(x=>x.id===id); const r=prompt('복기 (근거가 맞았나, 무엇을 배웠나)',t.review||''); if(r===null)return; t.review=r.trim(); saveJ()}
+function delPaper(id){if(!confirm('삭제할까요?'))return; S.journal.paper=S.journal.paper.filter(x=>x.id!==id); saveJ()}
 function render(){
   if(!S)return; const m=$('#main');
   if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+head()+today();
@@ -204,6 +317,7 @@ function render(){
   if(tab==='sim') m.innerHTML=errs()+sim();
   if(tab==='review') m.innerHTML=errs()+review();
   if(tab==='log') m.innerHTML=errs()+liveAlert()+logv();
+  if(tab==='paper') m.innerHTML=errs()+paperv();
   if(tab==='submit') m.innerHTML=errs()+submit();
   if(tab==='bt') btView();
 }
@@ -271,6 +385,8 @@ function review(){
   S.sim_all.filter(t=>t.add_d&&inW(t.add_d)).forEach(t=>ev.push([t.add_d,`시뮬 A 섀도 피라미딩 · ${esc(t.name)} @${t.add}`]));
   S.journal.trades.filter(t=>inW(t.entry_date)).forEach(t=>ev.push([t.entry_date,`<b>실거래 진입</b> · ${t.product} ${dirK(t.dir)} ${esc(t.contracts)} @${esc(t.entry_price)} · 초기 스탑 ${esc(t.stop_init)}`]));
   S.journal.trades.filter(t=>inW(t.exit_date)).forEach(t=>ev.push([t.exit_date,`<b>실거래 청산</b> · ${t.product} @${esc(t.exit_price)} · ${usd(t.pnl_usd)}${t.R_dollar&&t.pnl_usd?' ('+fmtR(+(t.pnl_usd/t.R_dollar).toFixed(2))+')':''}`]));
+  (S.journal.paper||[]).filter(t=>inW(t.entry_date)).forEach(t=>ev.push([t.entry_date,`재량 페이퍼 진입 · ${t.product} ${dirK(t.dir)} @${esc(t.entry_price)} <small>${esc(t.why)}</small>`]));
+  (S.journal.paper||[]).filter(t=>inW(t.exit_date)).forEach(t=>ev.push([t.exit_date,`재량 페이퍼 청산 · ${t.product} → ${fmtR(paperR(t))}${t.exit_kind==='off'?' <span class="warn">룰 밖</span>':''}`]));
   S.journal.trades.filter(t=>t.pyramid&&inW(t.pyramid.date)).forEach(t=>ev.push([t.pyramid.date,`피라미딩 판단 · ${t.product} ${esc(t.pyramid.decision)} <small>${esc(t.pyramid.memo)}</small>`]));
   const evh=ev.sort((a,b)=>a[0].localeCompare(b[0])).map(e=>`<div class="ev"><span class="mute">${e[0].slice(5)}</span> ${e[1]}</div>`).join('')||'<span class="mute">진입·청산 없음</span>';
   const wR=S.sim_all.filter(t=>!t.open&&inW(t.d1)).reduce((a,t)=>a+(t.R||0)+(t.add_R||0),0);
@@ -495,8 +611,12 @@ function submit(){
   const cf=J.cashflows.filter(c=>inW(c.date)).map(c=>`- ${c.kind==='deposit'?'입금':'출금'} ${c.date} ${c.usd} USD`);
   const open=J.trades.filter(t=>!t.exit_date).map(t=>{const p=S.products.find(x=>x.p===t.product);const v=(p?.live||[]).find(v=>v.id===t.id)||{};return `- 보유 ${t.product} ${dirK(t.dir)} (진입 ${t.entry_date}) 참고 스탑 ${v.stop??'?'} / ${v.gain_R??'?'}R`});
   const notes=J.notes.filter(n=>inW(n.date)).map(n=>`- [${n.tag}] ${n.text}`);
+  const PP=J.paper||[]; const ppE=PP.filter(t=>inW(t.entry_date)).map(t=>`- 진입 ${t.product} ${dirK(t.dir)} ${t.entry_date} @${t.entry_price} / 1R ${t.R_price} / ${t.exit_method==='target'?'익절 '+t.target+' (+'+t.target_R+'R)':'2R 트레일'} / 근거: ${t.why}`);
+  const ppX=PP.filter(t=>inW(t.exit_date)).map(t=>`- 청산 ${t.product} ${t.exit_date} @${t.exit_price} → ${paperR(t)}R (${EXK[t.exit_kind]||'룰대로'})`);
+  const ppEv=PP.filter(t=>inW(t.ev_date)).map(t=>`- 사건 발동 ${t.product}: ${t.ev} → 스탑 ${t.stop_override}`);
+  const ppOff=PP.filter(t=>inW(t.exit_date)&&t.exit_kind==='off').length;
   const simw=S.sim_trades.filter(t=>inW(t.d0)||inW(t.d1)).map(t=>`- 시뮬 A ${t.name} ${dirK(t.dir)} ${inW(t.d0)?'진입 '+t.d0:''} ${inW(t.d1)?'청산 '+t.d1+' '+t.R+'R':''}`);
-  const txt=[`주간 제출 ${wk} ~ ${end}`,'',`[실거래]`,...(ent.length||ex.length?[...ent,...ex]:['- 체결 없음']),...pyrs,'','[보유 포지션]',...(open.length?open:['- 없음']),'','[입출금]',...(cf.length?cf:['- 없음']),'','[시뮬 A]',...(simw.length?simw:['- 변동 없음']),`- 누적 ${S.sim_stats.total}R, 낙폭 ${S.sim_stats.dd}R, 최근 3년 ${S.sim_stats.three_year}R`,'','[재량 메모]',...(notes.length?notes:['- 없음'])].join('\n');
+  const txt=[`주간 제출 ${wk} ~ ${end}`,'',`[실거래]`,...(ent.length||ex.length?[...ent,...ex]:['- 체결 없음']),...pyrs,'','[보유 포지션]',...(open.length?open:['- 없음']),'','[입출금]',...(cf.length?cf:['- 없음']),'','[시뮬 A]',...(simw.length?simw:['- 변동 없음']),`- 누적 ${S.sim_stats.total}R, 낙폭 ${S.sim_stats.dd}R, 최근 3년 ${S.sim_stats.three_year}R`,'','[재량 페이퍼]',...(ppE.length||ppX.length||ppEv.length?[...ppE,...ppEv,...ppX]:['- 변동 없음']),`- 이번 주 룰 밖 청산: ${ppOff}건${ppOff?' (다음 주 재량 신규 진입 없음)':''}`,'','[재량 메모]',...(notes.length?notes:['- 없음'])].join('\n');
   let sub=J.submissions.find(s=>s.week===wk); const chk=sub?.items||{};
   return `<div class="card"><div class="form"><label>주 시작(월)<input type="date" value="${wk}" onchange="wk=monday(this.value);render()"></label></div></div>
   <div class="card"><h3>첨부할 화면</h3>${ITEMS.map((x,i)=>`<label style="display:block"><input type="checkbox" ${chk[i]?'checked':''} onchange="tick(${i},this.checked)"> ${x}</label>`).join('')}

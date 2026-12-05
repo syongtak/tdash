@@ -343,7 +343,7 @@ function today(){
   const rows=S.products.map(p=>{
     const sig=p.signal?`<span class="sig">${dirK(p.signal.dir)} ${p.signal.kind}</span><br><small>다음 거래일 시가 진입 · 1R ${p.signal.R_price}<br>${p.role==='live'?(p.signal.contracts.length?'실거래: '+p.signal.contracts.join(' + '):'실거래: 0계약 (시뮬 A만)'):'시뮬 A만'}</small>`:'<span class="mute">없음</span>';
     const o=p.open;
-    const sim=o?`${dirK(o.dir)} ${o.d0} @${o.entry}<br>${fmtR(o.gain_R)} · 스탑 <b>${o.stop}</b><br><small>${o.phase?'트레일 중 (최고 종가 '+o.best+')':'+2R 종가 '+o.trail_start_close+' 이후 트레일'}${o.add?'<br>섀도 추가(참고) '+o.add_d+' @'+o.add+(o.add_open?' · 추가분 스탑 '+o.add_stop:''):''}</small>`:'<span class="mute">없음</span>';
+    const sim=o?`${dirK(o.dir)} ${o.d0} @${o.entry}<br>${fmtR(o.gain_R)} · 스탑 <b>${o.stop}</b><br><small>${o.phase?'트레일 중 (최고 종가 '+o.best+')':'+2R 종가 '+o.trail_start_close+' 이후 트레일'}</small>`:'<span class="mute">없음</span>';
     const live=(p.live||[]).map(v=>v.warn?`<small class="warn">${esc(v.warn)}</small>`:`${fmtR(v.gain_R)} · 스탑 <b>${v.stop??'?'}</b><br><small>${v.phase?'트레일 (최고 '+v.best_close+')':'+2R 종가 '+v.trail_start_close}${v.stopped_in_data?'<br><span class="neg">데이터상 '+v.stopped_day+' 스탑 도달 — 청산 기록 확인</span>':''}</small>`).join('<hr>')||'<span class="mute">없음</span>';
     return `<tr><td><b>${esc(p.name)}</b> ${p.p}<br><span class="tag">${p.role==='live'?'실거래':'시뮬 A'}</span>${p.long_only?' <span class="tag">롱 온리</span>':''}${p.short_blocked&&!p.long_only?' <span class="tag">금 숏 불가(200MA 상승)</span>':''}</td>
      <td>${p.close}<br><small>${p.last_date}</small></td><td>${sig}</td>
@@ -399,8 +399,7 @@ function review(){
   // 2) 이번 주 일어난 일
   const ev=[];
   S.sim_all.filter(t=>inW(t.d0)).forEach(t=>ev.push([t.d0,`시뮬 A 진입 · ${esc(t.name)} ${dirK(t.dir)} @${t.entry} <small>(${t.kind}, 1R ${t.R_price})</small>`]));
-  S.sim_all.filter(t=>!t.open&&inW(t.d1)).forEach(t=>ev.push([t.d1,`시뮬 A 청산 · ${esc(t.name)} ${dirK(t.dir)} @${t.exit} → ${fmtR(t.R)}${t.add_d?' <small>섀도 추가 '+fmtR(t.add_R)+'</small>':''}`]));
-  S.sim_all.filter(t=>t.add_d&&inW(t.add_d)).forEach(t=>ev.push([t.add_d,`시뮬 A 섀도 피라미딩 · ${esc(t.name)} @${t.add}`]));
+  S.sim_all.filter(t=>!t.open&&inW(t.d1)).forEach(t=>ev.push([t.d1,`시뮬 A 청산 · ${esc(t.name)} ${dirK(t.dir)} @${t.exit} → ${fmtR(t.R)}`]));
   S.journal.trades.filter(t=>inW(t.entry_date)).forEach(t=>ev.push([t.entry_date,`<b>실거래 진입</b> · ${t.product} ${dirK(t.dir)} ${esc(t.contracts)} @${esc(t.entry_price)} · 초기 스탑 ${esc(t.stop_init)}`]));
   S.journal.trades.filter(t=>inW(t.exit_date)).forEach(t=>ev.push([t.exit_date,`<b>실거래 청산</b> · ${t.product} @${esc(t.exit_price)} · ${usd(t.pnl_usd)}${t.R_dollar&&t.pnl_usd?' ('+fmtR(+(t.pnl_usd/t.R_dollar).toFixed(2))+')':''}`]));
   (S.journal.paper||[]).filter(t=>inW(t.entry_date)).forEach(t=>ev.push([t.entry_date,`재량 페이퍼 진입 · ${t.product} ${dirK(t.dir)} @${esc(t.entry_price)} <small>${esc(t.why)}</small>`]));
@@ -470,13 +469,13 @@ function sim(){
   const byP=Object.entries(s.byP).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${esc(k)} ${fmtR(r1(v))}`).join(' · ');
   const prods=[...new Set(A.map(t=>t.name))];
   const log=A.filter(t=>inY(t,simLogY)&&(simLogP==='ALL'||t.name===simLogP)).slice().sort((a,b)=>(a.open?'9':a.d1)<(b.open?'9':b.d1)?1:-1);
-  const rows=log.map(t=>`<tr><td>${esc(t.name)}${t.role==='live'?'':' <span class="tag">시뮬 전용</span>'}</td><td>${dirK(t.dir)}</td><td>${t.kind}</td><td>${t.d0}</td><td>${t.open?'<span class="tag">보유</span>':t.d1}</td><td>${t.entry}</td><td>${t.open?'스탑 '+t.stop:t.exit}</td><td>${t.R_price}</td><td>${t.open?fmtR(t.open_R)+' <small>평가</small>':fmtR(t.R)}</td><td>${t.add?t.add_d+' '+(t.add_open?fmtR(t.open_add_R)+' <small>평가</small>':fmtR(t.add_R)):''}</td></tr>`).join('');
+  const rows=log.map(t=>`<tr><td>${esc(t.name)}${t.role==='live'?'':' <span class="tag">시뮬 전용</span>'}</td><td>${dirK(t.dir)}</td><td>${t.kind}</td><td>${t.d0}</td><td>${t.open?'<span class="tag">보유</span>':t.d1}</td><td>${t.entry}</td><td>${t.open?'스탑 '+t.stop:t.exit}</td><td>${t.R_price}</td><td>${t.open?fmtR(t.open_R)+' <small>평가</small>':fmtR(t.R)}</td></tr>`).join('');
   const ls=simStats(log.filter(t=>!t.open));
   // 누적 곡선: 전체는 월 단위, 연도 선택은 거래 단위
   let cv=[]; if(simY==='ALL'){const m={};s.c.forEach(t=>{const k=t.d1.slice(0,7);m[k]=(m[k]||0)+t.R});const ks=Object.keys(m).sort();if(ks.length){let [y,mo]=ks[0].split('-').map(Number),cum=0;const end=ks[ks.length-1];while(true){const k=y+'-'+String(mo).padStart(2,'0');cum+=m[k]||0;cv.push([k,r1(cum)]);if(k>=end)break;mo++;if(mo>12){mo=1;y++}}}}
   else{let cum=0;cv=[[simY+'-01-01',0]];s.c.forEach(t=>{cum+=t.R;cv.push([t.d1,r1(cum)])})}
   const opens=A.filter(t=>t.open).map(t=>{const p=S.products.find(x=>x.name===t.name)||{};const dr=t.dir==='long'?1:-1;const lock=(t.stop-t.entry)*dr/t.R_price;
-    return `<tr><td><b>${esc(t.name)}</b> ${dirK(t.dir)}<br><small>${t.d0} @${t.entry}</small></td><td>${p.close??''}<br><small>${p.last_date??''}</small></td><td>${fmtR(t.open_R)}</td><td>${t.stop}<br><small>확보 ${fmtR(r1(lock))}<br>${t.phase?'트레일 중':'+2R 종가 '+t.trail_start_close+' 전'}${t.add?'<br>섀도 추가 '+(t.add_open?fmtR(t.open_add_R):'청산'):''}</small></td></tr>`}).join('');
+    return `<tr><td><b>${esc(t.name)}</b> ${dirK(t.dir)}<br><small>${t.d0} @${t.entry}</small></td><td>${p.close??''}<br><small>${p.last_date??''}</small></td><td>${fmtR(t.open_R)}</td><td>${t.stop}<br><small>확보 ${fmtR(r1(lock))}<br>${t.phase?'트레일 중':'+2R 종가 '+t.trail_start_close+' 전'}</small></td></tr>`}).join('');
   const openR=A.filter(t=>t.open).reduce((a,t)=>a+t.open_R,0);
   return `<div class="row" style="align-items:stretch"><div class="card" style="flex:2;min-width:min(420px,100%)"><h3>시뮬 A 성과 <select onchange="simY=this.value;render()">${yopt(simY)}</select> <small>(모든 상품·모든 신호, 청산일 기준)</small></h3>
    ${lineChart(cv,(simY==='ALL'?'전체':simY+'년')+' 누적 R (청산 기준). 빨간 영역은 고점 대비 낙폭.',simY!=='ALL')}</div>
@@ -485,8 +484,7 @@ function sim(){
    <p><small>확보 = 지금 스탑에 걸렸을 때의 R</small></p></div></div>
   <div class="card"><div class="row">
    ${kpi(s.n+'건','거래 수 · 승률 '+s.win+'%')}${kpi(fmtR(r1(s.tot)),'R 합계 · 거래당 '+(s.avg>0?'+':'')+s.avg.toFixed(2)+'R')}
-   ${kpi(r1(s.dd)+'R','기간 내 최대 낙폭')}${kpi(s.mx+'연패','기간 내 최장 연패')}${kpi(s.big+'건','5R 이상')}
-   ${kpi(fmtR(r1(s.add)),'섀도 피라미딩 '+s.addn+'건')}</div><p><small>상품별: ${byP||'-'}</small></p></div>
+   ${kpi(r1(s.dd)+'R','기간 내 최대 낙폭')}${kpi(s.mx+'연패','기간 내 최장 연패')}${kpi(s.big+'건','5R 이상')}</div><p><small>상품별: ${byP||'-'}</small></p></div>
   <div class="card row">
    <div class="kpi"><b>${st.n}건 · ${fmtR(st.total)}</b><span>${S.sim_start} 이후 (실시간 기록 구간)</span></div>
    <div class="kpi"><b>${st.dd}R</b><span>최대 낙폭 (중단 30R 이상)</span></div>
@@ -495,7 +493,7 @@ function sim(){
    <div class="kpi"><b class="${st.halt?'neg':'pos'}">${st.halt?'중단 기준 도달':'정상 범위'}</b><span>중단 기준 상태</span></div></div>
   <div class="card wrap"><h3>거래 기록 <select onchange="simLogY=this.value;render()">${yopt(simLogY)}</select> <select onchange="simLogP=this.value;render()"><option value="ALL">전체 상품</option>${prods.map(p=>`<option ${simLogP===p?'selected':''}>${esc(p)}</option>`).join('')}</select>
    <small>${ls.n}건 · ${fmtR(r1(ls.tot))}${log.some(t=>t.open)?' · 보유 '+log.filter(t=>t.open).length+'건':''}</small></h3>
-   <table><tr><th>상품</th><th>방향</th><th>신호</th><th>진입일</th><th>청산일</th><th>진입가</th><th>청산가</th><th>1R</th><th>R</th><th>섀도 추가</th></tr>${rows||'<tr><td colspan=10 class="mute">없음</td></tr>'}</table>
+   <table><tr><th>상품</th><th>방향</th><th>신호</th><th>진입일</th><th>청산일</th><th>진입가</th><th>청산가</th><th>1R</th><th>R</th></tr>${rows||'<tr><td colspan=9 class="mute">없음</td></tr>'}</table>
    <p><small>모든 신호를 기계적으로 적용(0계약 신호, 시뮬 전용 상품 포함). 1R 고정, 표준계약 수수료만 반영. 보유 중 거래는 올해에 표시. 가격은 백어저스트 연결선물 기준.</small></p></div>`;
 }
 
@@ -519,10 +517,10 @@ async function btView(){
     const lv=[]; for(let v=Math.ceil(mn/stp)*stp; v<=mx; v+=stp) lv.push(+v.toFixed(6));
     const gl=lv.map(v=>`<line x1="${pad}" x2="${W-pad}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--line)"/><text x="${pad-4}" y="${sy(v)+4}" font-size="11" text-anchor="end" fill="var(--mute)">${v}R</text>`).join('');
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${gl}${ticks}<path d="${area}" fill="var(--neg)" opacity=".18"/><path d="${path}" fill="none" stroke="var(--acc)" stroke-width="1.8"/></svg><small>${B.sel?esc(B.sel_name)+' ':''}누적 R (청산월 기준). 빨간 영역은 고점 대비 낙폭.</small>`};
-  const yr=B.years.slice().reverse().map(y=>`<tr><td>${y.year}</td><td>${fmtR(y.total)}</td><td>${y.n}</td><td>${y.big||''}</td>${B.sel?'':B.products.map(p=>`<td>${y.prod[p]!=null?fmtR(y.prod[p]):''}</td>`).join('')}<td>${y.add?fmtR(y.add):''}</td></tr>`).join('');
+  const yr=B.years.slice().reverse().map(y=>`<tr><td>${y.year}</td><td>${fmtR(y.total)}</td><td>${y.n}</td><td>${y.big||''}</td>${B.sel?'':B.products.map(p=>`<td>${y.prod[p]!=null?fmtR(y.prod[p]):''}</td>`).join('')}</tr>`).join('');
   const pr=B.prod.map(p=>`<tr onclick="btPick('${p.p}')" style="cursor:pointer;${B.sel===p.p?'background:var(--chip);font-weight:600':''}"><td>${esc(p.name)} ${p.p} <span class="mute">›</span></td><td>${p.n}</td><td>${fmtR(p.total)}</td><td>${fmtR(p.avg)}</td><td>${p.win}%</td><td>${p.big}</td></tr>`).join('');
   const dec=B.decades.map(d=>`<tr><td>${d.k}</td><td>${fmtR(d.total)}</td></tr>`).join('');
-  const rec=B.recent.map(t=>`<tr><td>${esc(t.name)}</td><td>${dirK(t.dir)}</td><td>${t.kind==='reentry'?'재진입':'돌파'}</td><td>${t.d0}</td><td>${t.d1}</td><td>${fmtR(t.R)}</td><td>${t.add_R!=null?fmtR(t.add_R):''}</td></tr>`).join('');
+  const rec=B.recent.map(t=>`<tr><td>${esc(t.name)}</td><td>${dirK(t.dir)}</td><td>${t.kind==='reentry'?'재진입':'돌파'}</td><td>${t.d0}</td><td>${t.d1}</td><td>${fmtR(t.R)}</td></tr>`).join('');
   const op=B.open.map(t=>`${esc(t.name)} ${dirK(t.dir)} ${t.d0} ${fmtR(t.R)}`).join(' · ')||'없음';
   const split=B.sel?`<div class="card wrap" style="flex:1;min-width:min(280px,100%)"><h3>방향·신호별</h3><table><tr><th></th><th>건수</th><th>합계</th><th>평균</th><th>승률</th></tr>${B.split.map(x=>`<tr><td>${x.k}</td><td>${x.n}</td><td>${x.n?fmtR(x.total):''}</td><td>${x.avg!=null?fmtR(x.avg):''}</td><td>${x.win!=null?x.win+'%':''}</td></tr>`).join('')}</table><p><small>이긴 거래 평균 ${fmtR(B.avg_win)} · 진 거래 평균 ${fmtR(B.avg_loss)}</small></p></div>`:'';
   const top=B.sel?`<div class="card wrap"><h3>${esc(B.sel_name)} 최대 거래 10건 <small>(가격은 백어저스트 연결선물 기준이라 당시 실제 가격과 다름)</small></h3><table><tr><th>방향</th><th>진입</th><th>청산</th><th>진입가</th><th>청산가</th><th>R</th></tr>${B.top.map(t=>`<tr><td>${dirK(t.dir)}</td><td>${t.d0}</td><td>${t.d1}</td><td>${t.entry}</td><td>${t.exit}</td><td>${fmtR(t.R)}</td></tr>`).join('')}</table></div>`:'';
@@ -533,14 +531,14 @@ async function btView(){
    ${kpi(B.loss_years+'/'+B.n_years+'년',`손실 연도 · 최악 ${B.worst_year?B.worst_year[0]+'R('+B.worst_year[1]+')':'-'}`)}${kpi((B.worst3[0]??'-')+'R',`최악 3년 (${B.worst3[1]||'-'} 시작)`)}
    ${kpi(B.streak+'연패','최장 연패')}${kpi(B.big+'건',B.big_share!=null?`5R 이상 · 합계가 총 R의 ${B.big_share}%`:'5R 이상')}</div>
    <div class="row" style="margin-top:10px">${kpi(B.cur_dd+'R','현재 고점 대비')}${kpi(B.cur_uw+'개월','현재 수면 아래')}${kpi(B.cur_streak+'연패','현재 연패')}
-   ${kpi(fmtR(B.adds.total),`섀도 피라미딩 ${B.adds.n}건 · 승률 ${B.adds.win}%`)}${kpi(fmtR(B.reentry.total),`재진입 ${B.reentry.n}건`)}</div></div>
+   ${kpi(fmtR(B.reentry.total),`재진입 ${B.reentry.n}건`)}</div></div>
   <div class="card">${curve()}</div>
   <div class="row" style="align-items:flex-start"><div class="card wrap" style="flex:2;min-width:min(320px,100%)"><h3>상품별 <small>(누르면 상세)</small></h3><table><tr><th>상품</th><th>건수</th><th>합계</th><th>평균</th><th>승률</th><th>5R+</th></tr>${pr}</table></div>
    ${split}<div class="card" style="flex:1;min-width:min(200px,100%)"><h3>10년 단위</h3><table>${dec}</table></div></div>
   ${top}
-  <div class="card wrap"><h3>연도별 (청산일 기준)</h3><table><tr><th>연도</th><th>합계</th><th>거래</th><th>5R+</th>${B.sel?'':B.products.map(p=>`<th>${esc(names[p]||p)}</th>`).join('')}<th>섀도 추가</th></tr>${yr}</table></div>
-  <div class="card wrap"><h3>최근 청산 15건</h3><table><tr><th>상품</th><th>방향</th><th>신호</th><th>진입</th><th>청산</th><th>R</th><th>섀도 추가</th></tr>${rec}</table><p><small>보유 중(집계 제외): ${op}</small></p>
-   <p><small>규칙은 실거래·시뮬 A와 같은 엔진. 1R 고정, 표준계약 수수료만 반영, 슬리피지·롤 비용 없음, 피라미딩 없음(섀도 추가는 따로 표시). 상품별 데이터 시작 시점부터 집계.</small></p></div>`;
+  <div class="card wrap"><h3>연도별 (청산일 기준)</h3><table><tr><th>연도</th><th>합계</th><th>거래</th><th>5R+</th>${B.sel?'':B.products.map(p=>`<th>${esc(names[p]||p)}</th>`).join('')}</tr>${yr}</table></div>
+  <div class="card wrap"><h3>최근 청산 15건</h3><table><tr><th>상품</th><th>방향</th><th>신호</th><th>진입</th><th>청산</th><th>R</th></tr>${rec}</table><p><small>보유 중(집계 제외): ${op}</small></p>
+   <p><small>규칙은 실거래·시뮬 A와 같은 엔진. 1R 고정, 표준계약 수수료만 반영, 슬리피지·롤 비용 없음, 피라미딩 없음. 상품별 데이터 시작 시점부터 집계.</small></p></div>`;
 }
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function val(id){return document.getElementById(id).value.trim()}

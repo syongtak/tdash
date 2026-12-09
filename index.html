@@ -166,11 +166,41 @@ function liveAlert(){const a=S.live_alert;if(!a)return'';
   if(a.streak>=3) line.push(`현재 <b>${a.streak}연패</b> — 47년 백테스트에서 ${a.streak}연패 이상은 ${a.freq!=null&&a.freq>=0.1?'1년에 약 <b>'+a.freq+'번</b>':'47년 동안 드물게만'} 있었습니다 (최장 ${a.maxrun??'-'}연패).`);
   if(a.dd>=5) line.push(`실거래 고점 대비 <b>−${a.dd}R</b>, 고점 이후 ${a.uw_months}개월 — 47년 최대 낙폭 ${a.bt_dd??'-'}R, 최장 물속 ${a.bt_uw??'-'}개월.`);
   return `<div class="card" style="border-color:var(--warn)"><h3>지금은 흔들리기 쉬운 구간입니다</h3><p>${line.join('<br>')}</p>
-  <p><small>할 일: 다음 신호는 그대로 받기 · 흔들리는 생각은 재량 메모에 적기 · 하루 한 번 확인 외에는 열지 않기 · 주간 제출 유지. 중단 기준(시뮬 A 고점 대비 30R, 최근 3년 −20R)에 닿기 전까지는 정상 범위입니다.</small></p>${a.dd>=10?DDCHECK:''}</div>`}
+  <p><small>할 일: 다음 신호는 그대로 받기 · 흔들리는 생각은 재량 메모에 적기 · 하루 한 번 확인 외에는 열지 않기 · 주간 제출 유지. 중단 기준(시뮬 A 고점 대비 30R, 최근 3년 −20R)에 닿기 전까지는 정상 범위입니다.</small></p><p><button class="b" onclick="go('log');setTimeout(()=>{const e=document.getElementById('losscard');e&&e.scrollIntoView()},50)">지금 손실 구간 기록하기</button></p>${a.dd>=10?DDCHECK:''}</div>`}
 const DDCHECK=`<details class="card" open style="margin-top:12px"><summary><b>낙폭 10R 이상: 미리 적어 둔 생각과 행동</b></summary>
  <p><b>생각할 것</b><br>· %가 아니라 R로 본다. 정상 범위인지, 중단 기준까지 얼마나 남았는지만 확인<br>· 실거래가 시뮬 A와 비슷하면 시스템이 원래 겪는 구간. 실거래만 나쁘면 실행(스탑·신호·사이즈)을 점검<br>· 회복은 큰 추세 몇 개가 한 번에 만든다. 2~3년 물속도 정상 범위<br>· 1R은 월초 잔고 기준이라 사이즈는 이미 저절로 줄어 있다</p>
  <p><b>할 것</b><br>· 다음 신호도 평소대로 진입 · 입금은 원래 계획대로 · 화면은 하루 한 번 스탑 확인과 주말 리뷰만<br>· 날짜와 함께 지금의 충동·잠·일상 영향을 기록 (그릇의 한계를 재는 자료, 지금 줄이지는 않음)<br>· 비상금·생활비가 이 계좌와 분리되어 있는지만 확인</p>
  <p><b>하지 않을 것</b><br>· 스탑 넓히기, 일찍 청산, 신호 건너뛰기, 재량으로 만회, R 올리기<br>· 낙폭 중에 백테스트를 다시 돌려 더 나은 규칙 찾기</p></details>`;
+function htsCard(){
+  const live=S.products.filter(p=>p.role==='live'&&p.hts_limits);
+  if(!live.length) return '';
+  const early=+S.today.slice(8,10)<=3;
+  const rows=live.map(p=>p.hts_limits.map((h,i)=>`<tr><td>${i===0?'<b>'+esc(p.name)+'</b> '+p.p:''}</td><td>${h.spec}</td><td>${usd(h.per)}</td><td>${h.rule?(h.exc?'1 <small class="warn">(2R 예외)</small>':h.rule):'<span class="mute">0</span>'}</td><td><b>${h.limit}</b></td></tr>`).join('')).join('');
+  return `<details class="card wrap" ${early?'open':''}><summary><b>이번 달 HTS 주문 수량 한도</b> <small class="mute">${S.month} · 1R ${usd(S.R_dollar)}</small></summary>
+   <table><tr><th>상품</th><th>계약</th><th>1계약 위험(현재 1.5ATR)</th><th>규칙상 최대</th><th>HTS 한도</th></tr>${rows}</table>
+   <p><small>HTS 한도 = 규칙상 최대 + 1 (월중 변동성이 낮아져 계약이 늘 때를 위한 여유). 2R 예외 계약은 1, 규칙상 0인 계약은 0으로 막아 둡니다.<br><b>한도는 매달 1일(입금·월초 잔고 확정 후)에만 바꿉니다. 그 외 날짜에 한도를 바꾸면 그 자체로 규칙 위반 — 재량 메모에 날짜와 이유를 적습니다.</b></small></p></details>`;
+}
+const LL_EFFECT=['없음','약간 (생각이 자주 남)','큼 (잠·업무에 지장)'];
+function lossCard(){
+  const d=S.live_dd||{dd:0,dd_usd:0,streak:0}, L=(S.journal.losslog||[]).slice().reverse();
+  const list=L.map(x=>`<tr><td>${x.date}</td><td>${x.dd_R!=null&&x.dd_R!==''?'−'+esc(x.dd_R)+'R':''}<br><small>${x.dd_usd?usd(x.dd_usd):''}${x.streak?' · '+x.streak+'연패':''}</small></td><td>${x.first_usd?usd(x.first_usd):''}</td><td>${esc(x.effect)}<br><small>${esc(x.effect_note)}</small></td><td>${esc(x.urge)}</td><td>${esc(x.compare)}</td><td><small>${esc(x.memo)}</small></td><td><a href="#" onclick="del('losslog','${x.id}');return false">삭제</a></td></tr>`).join('');
+  return `<div class="card wrap" id="losscard"><h3>손실 구간 기록 <small class="mute">(그릇의 한계를 재는 자료 · $100k 무렵 상한과 R을 다시 정할 때 씀)</small></h3>
+   <p><small>지금 실거래 낙폭 <b>${d.dd?'−'+d.dd+'R ('+usd(d.dd_usd)+')':'없음'}</b>${d.streak?' · '+d.streak+'연패':''}. 불편함이 처음 느껴질 때, 낙폭이 5R·10R·15R을 넘을 때, 남의 큰 수익을 보고 흔들릴 때 한 줄씩 남깁니다. 결과를 알기 전에, 그날 적습니다.</small></p>
+   <div class="form">
+    <label>날짜<input id="ll_d" type="date" value="${S.today}"></label>
+    <label>당시 낙폭 (R)<input id="ll_r" value="${d.dd||''}"></label>
+    <label>당시 낙폭 (USD)<input id="ll_u" value="${d.dd_usd||''}"></label>
+    <label>처음 불편해진 손실 금액 (USD)<input id="ll_f"></label>
+    <label>수면·업무 영향<select id="ll_e">${LL_EFFECT.map(x=>`<option>${x}</option>`).join('')}</select></label>
+    <label>영향 내용<input id="ll_en"></label>
+    <label style="grid-column:span 2">규칙 위반 충동 (무엇을 하고 싶었나: 스탑 넓히기·조기 청산·신호 거르기·사이즈 키우기·재량 만회 등)<input id="ll_u2"></label>
+    <label style="grid-column:span 2">남과 비교한 충동 (누가 얼마를 벌었다는 이야기, 그때 든 생각)<input id="ll_c"></label>
+    <label style="grid-column:span 2">메모 (결국 어떻게 했나)<input id="ll_m"></label>
+    <button class="b p" onclick="addLoss()">기록</button></div>
+   <table><tr><th>날짜</th><th>낙폭</th><th>처음 불편해진 금액</th><th>수면·업무</th><th>규칙 위반 충동</th><th>비교 충동</th><th>메모</th><th></th></tr>${list||'<tr><td colspan=8 class="mute">아직 없음</td></tr>'}</table></div>`;
+}
+function addLoss(){S.journal.losslog=S.journal.losslog||[];const d=S.live_dd||{};
+  S.journal.losslog.push({id:uid(),date:val('ll_d'),dd_R:val('ll_r'),dd_usd:val('ll_u'),streak:d.streak||0,first_usd:val('ll_f'),effect:val('ll_e'),effect_note:val('ll_en'),urge:val('ll_u2'),compare:val('ll_c'),memo:val('ll_m')});saveJ()}
 function errs(){
   if(window.SNAP_MODE) return `<div class="statusbar"><span class="pill">PC 사본 ${esc(S.snap_generated||'')}</span><span class="pill">데이터 ${S.last_data||'-'}</span>${S.snap_offline?'<span class="pill bad">오프라인 · 마지막 사본</span>':''}<span>읽기 전용</span></div>`;
   const P=S.publish||{};
@@ -190,6 +220,7 @@ function todo(){
   const it=[], live=S.products.filter(p=>p.role==='live');
   const add=(ic,cls,t,d)=>it.push(`<div class="item"><div class="ic ${cls}">${ic}</div><div><div class="t">${t}</div><div class="d">${d}</div></div></div>`);
   if(S.stale) add('!','al','데이터가 오래됐습니다',`마지막 ${S.last_data}. Norgate(NDU)를 켜고 업데이트한 뒤 다시 보세요.`);
+  if(+S.today.slice(8,10)<=3) add('#','st','월초 루틴: 입금 → 월초 잔고 입력 → HTS 수량 한도 갱신','아래 "이번 달 HTS 주문 수량 한도" 표의 숫자를 HTS에 그대로 옮깁니다. 한도는 매달 1일에만 바꿉니다.');
   if(S.cap_hit) add('■','al','월 손실 한도 도달','이번 달은 신규 진입을 하지 않습니다. 기존 포지션의 스탑은 그대로.');
   S.products.forEach(p=>{ if(!p.signal) return; const s=p.signal;
     if(p.role==='live'&&s.contracts.length&&!S.cap_hit) add('→','go',`${esc(p.name)} ${dirK(s.dir)} 진입 · 다음 거래일 시가`,`${s.contracts.join(' + ')}${s.exception?' <b>(2R 예외: 1계약 리스크 '+s.risk_R+'R)</b>':' · 리스크 '+(s.risk_R??'-')+'R'} · 1R ${s.R_price} · 초기 스탑 = 체결가 ${s.dir==='long'?'−':'+'} 1R · ${s.kind}`);
@@ -330,7 +361,7 @@ function reviewPaper(id){const t=S.journal.paper.find(x=>x.id===id); const r=pro
 function delPaper(id){if(!confirm('삭제할까요?'))return; S.journal.paper=S.journal.paper.filter(x=>x.id!==id); saveJ()}
 function render(){
   if(!S)return; const m=$('#main');
-  if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+head()+today();
+  if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+htsCard()+head()+today();
   if(tab==='week') m.innerHTML=errs()+week();
   if(tab==='sim') m.innerHTML=errs()+sim();
   if(tab==='review') m.innerHTML=errs()+review();
@@ -590,7 +621,7 @@ function logv(){
    
    <td>${t.exit_date?t.exit_date+' @'+esc(t.exit_price):'<a href="#" onclick="closeTrade(\''+t.id+'\');return false">청산 입력</a>'}</td><td>${t.pnl_usd?usd(t.pnl_usd):''}${R?' ('+fmtR(+R)+')':''}</td><td><small>${esc(t.memo)}</small></td><td><a href="#" onclick="del('trades','${t.id}');return false">삭제</a></td></tr>`}).join('');
   const miss=S.missing.map(x=>`<li>${x.p} ${dirK(x.dir)} ${x.d0} — ${x.reason}</li>`).join('');
-  return `<div class="card"><h3>거래 입력</h3><div class="form">
+  return lossCard()+`<div class="card"><h3>거래 입력</h3><div class="form">
    <label>심볼<select id="tsym" onchange="prefill()">${opts}</select></label>
    <label>방향<select id="td" onchange="autoStop()"><option value="long">롱</option><option value="short">숏</option></select></label>
    <label>신호일<input id="tsd" type="date"></label><label>진입일<input id="ted" type="date"></label>

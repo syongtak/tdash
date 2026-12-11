@@ -180,6 +180,12 @@ function htsCard(){
    <table><tr><th>상품</th><th>계약</th><th>1계약 위험(현재 1.5ATR)</th><th>규칙상 최대</th><th>HTS 한도</th></tr>${rows}</table>
    <p><small>HTS 한도 = 규칙상 최대 + 1 (월중 변동성이 낮아져 계약이 늘 때를 위한 여유). 2R 예외 계약은 1, 규칙상 0인 계약은 0으로 막아 둡니다.<br><b>한도는 매달 1일(입금·월초 잔고 확정 후)에만 바꿉니다. 그 외 날짜에 한도를 바꾸면 그 자체로 규칙 위반 — 재량 메모에 날짜와 이유를 적습니다.</b></small></p></details>`;
 }
+function gapCard(){const G=S.gaps; if(!G||G.error||!G.sim) return '';
+  const cell=r=>!r||r.days==null?'<span class="mute">-</span>':`<b>${r.months}개월</b> <small class="mute">(${r.days}일)</small><br><small>${r.since_start?'실거래 시작 이후 아직 없음':'마지막 '+r.last}${r.pct!=null?' · 과거 공백의 '+r.pct+'%보다 김':''}</small>`;
+  const rows=G.sim.map((r,i)=>{const L=G.live?G.live[i]:null; return `<tr><td>${r.label}</td><td>${G.live?cell(L):'<span class="mute">실거래 시작 전 ('+G.live_start+')</span>'}</td><td>${cell(r)}</td><td>${r.med}개월 / ${r.p90}개월 / ${r.mx}개월</td></tr>`}).join('');
+  return `<details class="card wrap"><summary><b>익절 공백</b> <small class="mute">정보용 · 경고도, 그만두기 기준도 아님</small></summary>
+   <table><tr><th>종류</th><th>실거래 경과</th><th>시뮬 A 경과</th><th>47년 분포 (중앙 / 90% / 최장)</th></tr>${rows}</table>
+   <p><small>"과거 공백의 x%보다 김"은 47년 백테스트에서 같은 종류의 청산 사이 간격 가운데 지금보다 짧았던 비율입니다. 90%를 넘어도 정상 범위 안의 일이고, 할 일은 같습니다: 다음 신호를 그대로 받기.</small></p></details>`}
 const LL_EFFECT=['없음','약간 (생각이 자주 남)','큼 (잠·업무에 지장)'];
 function lossCard(){
   const d=S.live_dd||{dd:0,dd_usd:0,streak:0}, L=(S.journal.losslog||[]).slice().reverse();
@@ -361,7 +367,7 @@ function reviewPaper(id){const t=S.journal.paper.find(x=>x.id===id); const r=pro
 function delPaper(id){if(!confirm('삭제할까요?'))return; S.journal.paper=S.journal.paper.filter(x=>x.id!==id); saveJ()}
 function render(){
   if(!S)return; const m=$('#main');
-  if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+htsCard()+head()+today();
+  if(tab==='today') m.innerHTML=errs()+liveAlert()+todo()+htsCard()+head()+gapCard()+today();
   if(tab==='week') m.innerHTML=errs()+week();
   if(tab==='sim') m.innerHTML=errs()+sim();
   if(tab==='review') m.innerHTML=errs()+review();
